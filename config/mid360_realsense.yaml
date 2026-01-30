@@ -1,0 +1,140 @@
+/**:
+ ros__parameters:
+    camera:
+      # ===== d455相机内参 =====
+      model: "Pinhole"
+      width: 1280
+      height: 720
+      scale: 1.0
+      fx: 647.5089111328125
+      fy: 646.4474487304688
+      cx: 640.8135986328125
+      cy: 373.46881103515625
+      d0: -0.0553039126098156
+      d1: 0.06547646969556808
+      d2: 0.0007097914349287748
+      d3: 0.0007098547648638487
+
+   # ===== d435i相机内参 =====
+    #  model: "Pinhole"
+    #  width: 640
+    #  height: 480
+    #  scale: 1.0
+    #  fx: 603.1909790039062
+    #  fy: 602.8762817382812
+    #  cx: 324.61138916015625
+    #  cy: 239.16217041015625
+    #  d0: 0.0
+    #  d1: 0.0
+    #  d2: 0.0
+    #  d3: 0.0
+    # model: "Pinhole"
+    # width: 1280
+    # height: 720
+    # scale: 1.0
+    # fx: 904.7864379882812
+    # fy: 904.314453125
+    # cx: 646.9171142578125
+    # cy: 358.7432556152344
+    # d0: 0.0
+    # d1: 0.0
+    # d2: 0.0
+    # d3: 0.0
+
+    # ===== 通用配置 =====
+    common.lid_topic: "/livox/lidar"
+    common.imu_topic: "/livox/imu"
+    common.img_topic: "/camera/camera/color/image_raw"
+    common.ros_driver_bug_fix: true
+    common.img_en: 0 #1
+    common.lidar_en: 1
+
+    # ===== VIO 配置 =====
+    vio.normal_en: true
+    vio.inverse_composition_en: false
+    vio.max_iterations: 5
+    vio.img_point_cov: 100
+    vio.raycast_en: true #false
+    vio.exposure_estimate_en: true
+    vio.inv_expo_cov: 0.1
+    vio.grid_size: 10 #5
+    vio.grid_n_height: 17
+    vio.patch_pyrimid_level: 4
+    vio.patch_size: 8
+    vio.outlier_threshold: 500 #1000
+
+    # ===== 时间偏移 =====
+    time_offset.exposure_time_init: 0.0
+    time_offset.img_time_offset: 0.0
+    time_offset.imu_time_offset: 0.0
+    time_offset.lidar_time_offset: 0.0
+
+    # ===== UAV 模式 =====
+    uav.imu_rate_odom: false
+    uav.gravity_align_en: true
+
+    # ===== EVO 轨迹保存 =====
+    evo.seq_name: "mid360_realsense"
+    evo.pose_output_en: true
+
+    # ===== IMU 配置 =====
+    imu.gyr_cov: 0.3
+    imu.acc_cov: 0.5
+    imu.imu_int_frame: 30
+    imu.imu_en: true
+    imu.gravity_est_en: true
+    imu.ba_bg_est_en: true
+
+    # ===== 预处理 =====
+    preprocess.blind: 1.0
+    preprocess.filter_size_surf: 0.1
+    preprocess.lidar_type: 1
+    preprocess.scan_line: 4
+    preprocess.point_filter_num: 1
+    preprocess.feature_extract_enabled: false
+
+    # ===== PCD 保存 =====
+    pcd_save.interval: -1
+    pcd_save.pcd_save_en: true
+    pcd_save.colmap_output_en: false
+    pcd_save.filter_size_pcd: 0.15
+
+    # ===== 外参标定 =====
+    extrin_calib.extrinsic_T: [-0.011, -0.02329, 0.04412]
+    extrin_calib.extrinsic_R: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    extrin_calib.Rcl: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    extrin_calib.Pcl: [0.0, 0.0, 0.0]
+    #extrin_calib.extrinsic_T: [-0.2788, 0.0, 0.0840]  # 雷达→相机平移向量（单位：m）
+    #extrin_calib.extrinsic_R: [0.7423, 0.0354, -0.6691, -0.0476, 0.9987, 0.0, 0.6684, 0.0319, 0.7431]  # 雷达→相机旋转矩阵（3x3行优先）
+    #extrin_calib.Rcl: [0.7423, -0.0476, 0.6684, 0.0354, 0.9987, 0.0319, -0.6691, 0.0, 0.7431]  # 相机→雷达旋转矩阵（雷达→相机旋转矩阵的转置，正交矩阵逆=转置）
+    #extrin_calib.Pcl: [0.2788, 0.0132, -0.0624]  # 相机→雷达平移向量（计算值：-R^T·t）
+    #d435i
+    #extrin_calib.Rcl: [0.7034, 0.0000, -0.7108, 0.0000, 1.0000, 0.0000, 0.7108, 0.0000, 0.7034]
+    #extrin_calib.Pcl: [0.028640, 0.017500, 0.051500]
+    #d455
+    #extrin_calib.Rcl: [1.0000, 0.0000, 0.0000, 0.0000, 1.0000, 0.0000, 0.0000, 0.0000, 1.0000]
+    #extrin_calib.Pcl: [0.078640, 0.017500, 0.101500]
+    # 旋转矩阵（视轴向前=Z轴前，无旋转）
+    #extrin_calib.Rcl: [0.0000, -1.0000, 0.0000, 0.0000, 0.0000, -1.0000, 1.0000, 0.0000, 0.0000]
+    # 平移向量（向前=Z+0.05，向上=-Y+0.05）
+    #extrin_calib.Pcl: [0.017500, -0.101500, 0.078640]
+    #第一次标定d455
+    #extrin_calib.Rcl: [-0.00166874, -0.999969, -0.00768157,
+                       #-0.00286365, 0.0076861, -0.999967,
+                       # 0.999995, -0.00164645, -0.00287661]
+    #extrin_calib.Pcl: [-0.013776, 0.0347174, -0.0972432]
+    #第二次标定
+   #  extrin_calib.Rcl: [-0.00620, -0.99909,  0.06151,
+   #                     -0.00824, -0.06146, -0.99808,
+   #                     0.99995, -0.00670, -0.00784]      
+   #  extrin_calib.Pcl: [0.03607, -0.17222,  0.21530]
+
+    # ===== 调试参数 =====
+    debug.plot_time: -10.0
+    debug.frame_cnt: 6
+
+    # ===== 发布配置 =====
+    publish.blind_rgb_points: 0.5
+    publish.pub_scan_num: 1
+    publish.pub_effect_point_en: false
+    publish.dense_map_en: true
