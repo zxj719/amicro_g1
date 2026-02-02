@@ -1,0 +1,62 @@
+ekf_filter_node:
+  ros__parameters:
+    # 坐标系配置（与G1系统一致）
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base
+    world_frame: map
+
+    # 滤波基础配置
+    frequency: 50.0          # 高于IMU频率（G1 IMU默认200Hz，取50Hz平衡性能）
+    sensor_timeout: 0.1      # 100ms无数据则超时
+    two_d_mode: true         # 室内2D建图，忽略Z轴
+    predict_to_current_time: true  # 补偿传感器延迟
+
+    # IMU数据融合规则（G1内置六轴IMU）
+    imu0: /livox/imu
+    imu0_config: [
+      false, false, false,   # 不融合x/y/z位置（依赖SLAM）
+      true,  true,  true,    # 融合roll/pitch/yaw姿态（IMU高频稳定）
+      false, false, false,   # 不融合x/y/z线速度
+      true,  true,  true     # 融合roll/pitch/yaw角速度（抑制抖动）
+    ]
+    imu0_remove_gravitational_acceleration: true  # 移除重力影响
+    imu0_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.001, 0.01, 0.01, 0.01]
+
+    # SLAM位姿融合规则（用于校正IMU漂移）
+    odom0: /slam_toolbox/odom
+    odom0_config: [
+      true,  true,  false,   # 融合x/y位置（SLAM全局定位）
+      false, false, true     # 融合yaw姿态（校正IMU偏航漂移）
+    ]
+    odom0_covariance_diagonal: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01]
+
+    # # 5. 新增：腿部里程计融合（核心配置）
+    # odom1: /slam_toolbox/odom  # 订阅腿部里程计话题
+    # odom1_config: [
+    #   # 位置融合（1-6：x, y, z, roll, pitch, yaw）
+    #   true,  true,  false,  # 融合x/y位置（短期运动补充，Z轴忽略）
+    #   false, false, true,   # 融合yaw姿态（辅助抑制偏航漂移）
+      
+    #   # 速度融合（7-12：vx, vy, vz, vroll, vpitch, vyaw）
+    #   true,  true,  false,  # 融合x/y线速度（高频运动跟踪）
+    #   false, false, true    # 融合yaw角速度（转向精度提升）
+    # ]
+    # # 协方差矩阵：值越小，EKF对该数据的信任度越高
+    # # 位置和姿态协方差（前6个）：腿部位置有累积误差，协方差适中
+    # # 速度和角速度协方差（后6个）：腿部速度精度更高，协方差更小
+    # odom1_covariance_diagonal: [
+    #   0.05, 0.05, 0.1,    # x, y, z位置（单位：m²）
+    #   0.1,  0.1,  0.05,   # roll, pitch, yaw姿态（单位：rad²）
+    #   0.02, 0.02, 0.1,    # vx, vy, vz速度（单位：(m/s)²）
+    #   0.1,  0.1,  0.02    # vroll, vpitch, vyaw角速度（单位：(rad/s)²）
+    # ]
+    # 过程噪声（控制漂移速度）
+    process_noise_covariance: [
+      0.05, 0,    0,    0,    0,    0,
+      0,    0.05, 0,    0,    0,    0,
+      0,    0,    0.05, 0,    0,    0,
+      0,    0,    0,    0.03, 0,    0,
+      0,    0,    0,    0,    0.03, 0,
+      0,    0,    0,    0,    0,    0.01  # yaw噪声最小，优先信任IMU短期姿态
+    ]
