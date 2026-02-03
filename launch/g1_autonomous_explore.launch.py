@@ -4,7 +4,7 @@ G1 Autonomous Exploration Launch File (ROS2 Foxy Compatible)
 This launch file integrates:
 - SLAM Toolbox for mapping
 - Nav2 navigation stack (via nav2_bringup)
-- Frontier Explorer for autonomous exploration
+- Explore Lite for autonomous exploration
 - G1 motion control interface (g1_cmd/g1_move)
 - Rosbag recording for debugging
 
@@ -54,7 +54,7 @@ def generate_launch_description():
 
     # Get package directories
     slam_pkg_dir = get_package_share_directory("g1_slam_algorithm")
-    frontier_pkg_dir = get_package_share_directory("frontier_explorer")
+    explore_pkg_dir = get_package_share_directory("explore_lite")
     g1_sim_dir = get_package_share_directory('g1_sim')
     lidar_processing_dir = get_package_share_directory('g1_lidar_processing')
     nav2_bringup_dir = get_package_share_directory('nav2_bringup')
@@ -95,8 +95,8 @@ def generate_launch_description():
 
     declare_explore_params_file_cmd = DeclareLaunchArgument(
         'explore_params_file',
-        default_value=os.path.join(frontier_pkg_dir, 'config', 'params.yaml'),
-        description='Full path to the frontier explorer parameters file'
+        default_value=os.path.join(slam_pkg_dir, 'config', 'explore_lite_params.yaml'),
+        description='Full path to the explore_lite parameters file'
     )
 
     declare_record_bag_cmd = DeclareLaunchArgument(
@@ -205,12 +205,12 @@ def generate_launch_description():
         output='screen',
     )
 
-    # ==================== Stage 5: Frontier Explorer (Delay 15s) ====================
+    # ==================== Stage 5: Explore Lite (Delay 15s) ====================
     # Extended delay to ensure Nav2 is fully ready
 
     explore_node = Node(
-        package='frontier_explorer',
-        name='explore_node',
+        package='explore_lite',
+        name='explore',
         executable='explore',
         parameters=[explore_params_file, {'use_sim_time': use_sim_time}],
         output='screen',
@@ -274,7 +274,7 @@ def generate_launch_description():
         '/local_costmap/costmap_updates',
         '/global_costmap/costmap_updates',
 
-        # ===== Frontier Explorer =====
+    # ===== Explore Lite =====
         '/explore/frontiers',
         '/exploration_status',       # Exploration state and info
 
