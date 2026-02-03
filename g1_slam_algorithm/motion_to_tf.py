@@ -1,6 +1,7 @@
 import rclpy
 import subprocess
 import numpy as np
+import time
 
 from rclpy.node import Node
 from geometry_msgs.msg import TransformStamped
@@ -8,6 +9,8 @@ from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster, Buffer
 from nav_msgs.msg import Odometry
 from rclpy.qos import QoSProfile, QoSReliabilityPolicy, QoSHistoryPolicy
 from scipy.spatial.transform import Rotation as R
+from std_msgs.msg import String
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 
 from unitree_go.msg import SportModeState
 
@@ -83,12 +86,46 @@ class DynamicTFPublisher(Node):
         self.publish_frequency = 20                  # 设置发布频率为20Hz
         self.publish_period = 1.0 / self.publish_frequency                                  # 计算发布周期
         self.timer = self.create_timer(self.publish_period , self.publish_all)        # 动态tf发布的频率为20hz(不可动参数)
+
+        # ===== 调试诊断功能 =====
+        # 发布时间戳同步诊断信息，用于debug时间戳问题
+        self.diag_pub = self.create_publisher(DiagnosticArray, '/g1_tf_diagnostics', 10)
+        self.debug_pub = self.create_publisher(String, '/g1_debug_info', 10)
+
+        # 时间戳监控变量
+        self.last_msg_time = None           # 上一条消息接收时间
+        self.msg_count = 0                  # 消息计数
+        self.msg_delay_sum = 0.0            # 消息延迟累计
+        self.last_diag_time = time.time()   # 上次诊断发布时间
+        self.diag_interval = 1.0            # 诊断发布间隔(秒)
+        self.max_delay = 0.0                # 最大延迟
+        self.min_delay = float('inf')       # 最小延迟
+
+        self.get_logger().info(f'{GREEN}[motion_to_tf] 时间戳诊断功能已启用，发布到 /g1_tf_diagnostics{RESET}')
         
 
     def motion_callback(self, msg):                     # 定义运动状态回调函数
         """
         获取基本状态
         """
+        # ===== 时间戳监控 =====
+        current_time = time.time()
+        ros_now = self.get_clock().now()
+
+        # 计算消息接收间隔
+        if self.last_msg_time is not None:
+            msg_interval = current_time - self.last_msg_time
+            self.msg_delay_sum += msg_interval
+            self.max_delay = max(self.max_delay, msg_interval)
+            self.min_delay = min(self.min_delay, msg_interval)
+        self.last_msg_time = current_time
+        self.msg_count += 1
+
+        # 定期发布诊断信息（每秒一次）
+        if current_time - self.last_diag_time >= self.diag_interval:
+            self._publish_diagnostics(ros_now)
+            self.last_diag_time = current_time
+
         # 获取基于坐标系A的位置信息
             # 获取当前位置信息
         position_A = np.array([
@@ -220,6 +257,72 @@ class DynamicTFPublisher(Node):
 
         
 
+
+    def _publish_diagnostics(self, ros_now):
+        """发布时间戳同步诊断信息"""
+        diag_array = DiagnosticArray()
+        diag_array.header.stamp = ros_now.to_msg()
+
+        # 创建诊断状态
+        status = DiagnosticStatus()
+        status.name = "G1 TF Publisher"
+        status.hardware_id = "motion_to_tf"
+
+        # 计算统计信息
+        if self.msg_count > 1:
+            avg_interval = self.msg_delay_sum / (self.msg_count - 1)
+            actual_freq = 1.0 / avg_interval if avg_interval > 0 else 0
+        else:
+            avg_interval = 0
+            actual_freq = 0
+
+        # 判断状态
+        if self.msg_count == 0:
+            status.level = DiagnosticStatus.ERROR
+            status.message = "No odommodestate messages received!"
+        elif actual_freq < 15:  # 期望20Hz，低于15Hz报警
+            status.level = DiagnosticStatus.WARN
+            status.message = f"Low frequency: {actual_freq:.1f}Hz (expected 20Hz)"
+        elif self.max_delay > 0.1:  # 延迟超过100ms报警
+            status.level = DiagnosticStatus.WARN
+            status.message = f"High latency detected: {self.max_delay*1000:.1f}ms"
+        else:
+            status.level = DiagnosticStatus.OK
+            status.message = f"OK - {actual_freq:.1f}Hz"
+
+        # 添加详细键值对
+        status.values = [
+            KeyValue(key="msg_count", value=str(self.msg_count)),
+            KeyValue(key="actual_frequency_hz", value=f"{actual_freq:.2f}"),
+            KeyValue(key="avg_interval_ms", value=f"{avg_interval*1000:.2f}"),
+            KeyValue(key="max_interval_ms", value=f"{self.max_delay*1000:.2f}"),
+            KeyValue(key="min_interval_ms", value=f"{self.min_delay*1000:.2f}" if self.min_delay != float('inf') else "N/A"),
+            KeyValue(key="ros_time", value=str(ros_now.nanoseconds)),
+            KeyValue(key="system_time", value=f"{time.time():.6f}"),
+            KeyValue(key="position_x", value=f"{self.odom.pose.pose.position.x:.4f}"),
+            KeyValue(key="position_y", value=f"{self.odom.pose.pose.position.y:.4f}"),
+            KeyValue(key="velocity_x", value=f"{self.vx:.4f}"),
+            KeyValue(key="velocity_y", value=f"{self.vy:.4f}"),
+        ]
+
+        diag_array.status.append(status)
+        self.diag_pub.publish(diag_array)
+
+        # 同时发布简化的调试字符串
+        debug_msg = String()
+        debug_msg.data = (
+            f"[TF] freq={actual_freq:.1f}Hz | "
+            f"pos=({self.odom.pose.pose.position.x:.2f},{self.odom.pose.pose.position.y:.2f}) | "
+            f"vel=({self.vx:.2f},{self.vy:.2f}) | "
+            f"delay_max={self.max_delay*1000:.1f}ms"
+        )
+        self.debug_pub.publish(debug_msg)
+
+        # 重置统计
+        self.msg_count = 0
+        self.msg_delay_sum = 0.0
+        self.max_delay = 0.0
+        self.min_delay = float('inf')
 
     # 回调函数，处理接收到的odom消息，并发布tf
     def publish_all(self):
