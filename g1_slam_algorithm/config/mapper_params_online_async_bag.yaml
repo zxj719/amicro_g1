@@ -1,0 +1,62 @@
+slam_toolbox:
+  ros__parameters:
+    # 核心框架参数
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY  # 大场景推荐稀疏求解
+    ceres_preconditioner: SCHUR_JACOBI
+    ceres_trust_strategy: LEVENBERG_MARQUARDT
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    ceres_loss_function: None
+    
+    # 坐标系设置
+    odom_frame: odom
+    map_frame: map  
+    base_frame: base         # 确保与URDF一致
+    scan_topic: /scan
+    
+    # 运行模式
+    mode: mapping                  # 大场景建图必须用mapping模式
+    debug_logging: true            # 调试阶段开启
+    throttle_scans: 1              # 大场景不建议跳过扫描
+    
+    # 系统性能参数
+    transform_publish_period: 0.02
+    map_update_interval: 2.0       # 原5.0，大场景需更频繁更新
+    resolution: 0.05              # 100m场景下0.05是平衡选择
+    stack_size_to_use: 160000000   # 大地图需要更大栈空间
+    tf_buffer_duration: 60.0       # 延长TF缓冲时间
+
+    # 关键运动约束（控制优化频率）
+    minimum_time_interval: 0.3     # 原0.5，更频繁的局部优化
+    minimum_travel_distance: 0.3   # 原0.5，降低触发阈值
+    minimum_travel_heading: 0.25   # 原0.5，减少角度累积误差
+
+    # 扫描匹配核心参数
+    use_scan_matching: true
+    use_scan_barycenter: true
+    scan_buffer_size: 20           # 原10，增加历史扫描缓存
+    link_scan_maximum_distance: 2.5 # 原1.5，放宽连续匹配范围
+    link_match_minimum_response_fine: 0.07  # 原0.1，放宽匹配阈值
+    
+    # 回环检测强化配置
+    do_loop_closing: true
+    loop_search_maximum_distance: 8.0       # 原3.0，扩大搜索半径
+    loop_match_minimum_chain_size: 8        # 原10，减少闭环所需链长
+    loop_match_minimum_response_coarse: 0.25 # 原0.35，放宽粗匹配
+    loop_match_minimum_response_fine: 0.35  # 原0.45，放宽精匹配
+    
+    # 概率相关参数
+    correlation_search_space_dimension: 1.2 # 原0.5，扩大相关区域
+    correlation_search_space_resolution: 0.008 # 原0.01，提高分辨率
+    loop_search_space_dimension: 12.0       # 原8.0，大场景需扩大
+    loop_search_space_resolution: 0.03      # 原0.05，提高闭环分辨率
+    
+    # 惩罚项调整（降低大场景的惩罚）
+    distance_variance_penalty: 0.3          # 原0.5
+    angle_variance_penalty: 0.7             # 原1.0
+    minimum_angle_penalty: 0.8              # 原0.9
+    minimum_distance_penalty: 0.4           # 原0.5
+
+    # 抗干扰参数
+    max_laser_range: 30.0                   # 原100.0，过滤远处噪声
+    correlation_search_space_smear_deviation: 0.05  # 原0.1，减少模糊
