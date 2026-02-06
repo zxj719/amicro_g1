@@ -36,7 +36,9 @@ setup(
             
             'sensor_sync_node  = g1_slam_algorithm.sensor_sync_node:main',
             'semantic_label_publisher  = g1_slam_algorithm.semantic_label_publisher:main',
-            'demo  = g1_slam_algorithm.demo:main',         
+            'demo  = g1_slam_algorithm.demo:main',
+            'system_metrics_node = g1_slam_algorithm.system_metrics_node:main',
+            'score_vector_node = g1_slam_algorithm.score_vector_node:main',
         ],
     },
 )

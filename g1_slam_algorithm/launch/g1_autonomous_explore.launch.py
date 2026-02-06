@@ -51,6 +51,11 @@ def generate_launch_description():
     explore_params_file = LaunchConfiguration('explore_params_file')
     record_bag = LaunchConfiguration('record_bag')
     bag_path = LaunchConfiguration('bag_path')
+    enable_scoring = LaunchConfiguration('enable_scoring')
+    enable_system_metrics = LaunchConfiguration('enable_system_metrics')
+    score_output_dir = LaunchConfiguration('score_output_dir')
+    score_scene_id = LaunchConfiguration('score_scene_id')
+    score_run_id = LaunchConfiguration('score_run_id')
 
     # Get package directories
     slam_pkg_dir = get_package_share_directory("g1_slam_algorithm")
@@ -111,6 +116,36 @@ def generate_launch_description():
         description='Output path for rosbag recording'
     )
 
+    declare_enable_scoring_cmd = DeclareLaunchArgument(
+        'enable_scoring',
+        default_value='true',
+        description='Enable online vector scoring and final report output'
+    )
+
+    declare_enable_system_metrics_cmd = DeclareLaunchArgument(
+        'enable_system_metrics',
+        default_value='true',
+        description='Enable host CPU/memory metrics publisher'
+    )
+
+    declare_score_output_dir_cmd = DeclareLaunchArgument(
+        'score_output_dir',
+        default_value=os.path.join(os.path.expanduser('~'), 'g1_scores'),
+        description='Directory to store score vector output files'
+    )
+
+    declare_score_scene_id_cmd = DeclareLaunchArgument(
+        'score_scene_id',
+        default_value='SCENE_001',
+        description='Scene identifier for score report'
+    )
+
+    declare_score_run_id_cmd = DeclareLaunchArgument(
+        'score_run_id',
+        default_value='',
+        description='Run identifier for score report, empty means auto timestamp'
+    )
+
     # ==================== Safety Warning ====================
     safety_warning = LogInfo(
         msg='\n' + '='*60 + '\n'
@@ -141,6 +176,29 @@ def generate_launch_description():
         package='g1_slam_algorithm',
         executable='motion_to_tf',
         name='motion_to_tf',
+        output='screen',
+    )
+
+    system_metrics_node = Node(
+        package='g1_slam_algorithm',
+        executable='system_metrics_node',
+        name='system_metrics_node',
+        parameters=[{'use_sim_time': use_sim_time}],
+        condition=IfCondition(enable_system_metrics),
+        output='screen',
+    )
+
+    score_vector_node = Node(
+        package='g1_slam_algorithm',
+        executable='score_vector_node',
+        name='score_vector_node',
+        parameters=[{
+            'use_sim_time': use_sim_time,
+            'output_dir': score_output_dir,
+            'scene_id': score_scene_id,
+            'run_id': score_run_id,
+        }],
+        condition=IfCondition(enable_scoring),
         output='screen',
     )
 
@@ -256,6 +314,7 @@ def generate_launch_description():
         # ===== SLAM output =====
         '/map',
         '/map_metadata',
+        '/map_updates',
         '/slam_toolbox/feedback',
 
         # ===== Navigation commands =====
@@ -286,6 +345,7 @@ def generate_launch_description():
         '/diagnostics',              # System diagnostics
         '/diagnostics_agg',          # Aggregated diagnostics
         '/g1_tf_diagnostics',        # G1 TF timestamp diagnostics (custom)
+        '/g1_system_metrics',        # Host CPU/memory diagnostics for scoring
         '/g1_debug_info',            # G1 debug info string (custom)
 
         # ===== Lifecycle events (Nav2 node state changes) =====
@@ -310,6 +370,11 @@ def generate_launch_description():
         msg=['Rosbag recording to: ', bag_path]
     )
 
+    score_info = LogInfo(
+        condition=IfCondition(enable_scoring),
+        msg=['Score vector output dir: ', score_output_dir]
+    )
+
     # ==================== Build Launch Description ====================
 
     return LaunchDescription([
@@ -323,10 +388,18 @@ def generate_launch_description():
         declare_explore_params_file_cmd,
         declare_record_bag_cmd,
         declare_bag_path_cmd,
+        declare_enable_scoring_cmd,
+        declare_enable_system_metrics_cmd,
+        declare_score_output_dir_cmd,
+        declare_score_scene_id_cmd,
+        declare_score_run_id_cmd,
 
         # Stage 1: Basic nodes (immediate)
         domain_bridge_node,
         motion_to_tf_node,
+        system_metrics_node,
+        score_vector_node,
+        score_info,
         urdf_launch,
         livox_launch,
         lidar_launch,

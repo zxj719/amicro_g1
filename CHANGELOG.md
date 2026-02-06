@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to this repository are documented in this file.
+
+## [2026-02-06]
+
+### Added
+
+- Added `system_metrics_node`:
+  - New file `g1_slam_algorithm/g1_slam_algorithm/system_metrics_node.py`
+  - Publishes host runtime metrics to `/g1_system_metrics`
+  - Supports `psutil` and fallback collection path
+
+- Added `score_vector_node`:
+  - New file `g1_slam_algorithm/g1_slam_algorithm/score_vector_node.py`
+  - Online aggregation of mapping/exploration/consistency/runtime metrics
+  - Writes `JSON + MD` vector report on shutdown
+
+- Added engineering/usage documentation:
+  - `PlanB_在线评分改动与使用说明.md`
+
+### Changed
+
+- Updated launch integration in `g1_slam_algorithm/launch/g1_autonomous_explore.launch.py`:
+  - Added launch args:
+    - `enable_scoring`
+    - `enable_system_metrics`
+    - `score_output_dir`
+    - `score_scene_id`
+    - `score_run_id`
+  - Added Stage 1 nodes:
+    - `system_metrics_node`
+    - `score_vector_node`
+  - Added rosbag topics:
+    - `/map_updates`
+    - `/g1_system_metrics`
+
+- Updated package entry points in `g1_slam_algorithm/setup.py`:
+  - `system_metrics_node`
+  - `score_vector_node`
+
+- Updated dependencies in `g1_slam_algorithm/package.xml`:
+  - `rcl_interfaces`
+  - `map_msgs`
+  - `visualization_msgs`
+  - `diagnostic_msgs`
+  - `action_msgs`
+  - `tf2_msgs`
+  - `python3-psutil` (`exec_depend`)
+
+### Notes
+
+- Scoring output follows vector-only design (no linear weighted total score).
+- This change is tailored for fixed-scene autonomous exploration evaluation.
