@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//tmp/claude/c--Users-xingj-Documents-humanoid-g1-slam-algorithm/tasks/**)"
+    ]
+  }
+}
