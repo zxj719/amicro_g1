@@ -74,7 +74,6 @@ class DynamicTFPublisher(Node):
         # 创建静态变换广播器
         self.static_broadcaster = StaticTransformBroadcaster(self)
         self.static_transform_stamped = TransformStamped()
-        self._static_tf_published = False
 
 
         # 创建动态 TF 缓存和广播器
@@ -235,7 +234,6 @@ class DynamicTFPublisher(Node):
         self.static_transform_stamped.transform.rotation.w = q[3]
 
 
-
         """
         动态tf关系生成
         """
@@ -334,10 +332,6 @@ class DynamicTFPublisher(Node):
         self.odom_pub.publish(self.odom) 
         # self.get_logger().info(f'{BLUE}里程计时间戳: {self.transform.header.stamp}{RESET}')    
         
-        # 发布静态变换 (持续发布确保 mid360_link 始终可用)
-        self.static_broadcaster.sendTransform(self.static_transform_stamped)
-        # self.get_logger().info(f'{RED}静态TF时间戳: {self.transform.header.stamp}{RESET}')
-
 
         # 广播坐标变换信息
         self.tf_broadcaster.sendTransform(self.transform)
