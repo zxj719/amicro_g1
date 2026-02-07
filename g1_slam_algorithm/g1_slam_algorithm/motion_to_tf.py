@@ -228,16 +228,12 @@ class DynamicTFPublisher(Node):
         self.static_transform_stamped.transform.translation.z = 0.0908
 
         q = R.from_euler('z', np.radians(90)).as_quat()                 # 雷达坐标系默认方向和本体实际坐标系默认方向相差90度,故需修正
-        self.static_transform_stamped.transform.rotation.x = q[1]
-        self.static_transform_stamped.transform.rotation.y = q[2]
-        self.static_transform_stamped.transform.rotation.z = q[3]
-        self.static_transform_stamped.transform.rotation.w = q[0]
+        # scipy as_quat() 返回 [x, y, z, w] 顺序
+        self.static_transform_stamped.transform.rotation.x = q[0]
+        self.static_transform_stamped.transform.rotation.y = q[1]
+        self.static_transform_stamped.transform.rotation.z = q[2]
+        self.static_transform_stamped.transform.rotation.w = q[3]
 
-        # Ensure sensor frame exists in TF for slam_toolbox / nav2 costmaps.
-        # Publish once on /tf_static (latched).
-        if not self._static_tf_published:
-            self.static_broadcaster.sendTransform(self.static_transform_stamped)
-            self._static_tf_published = True
 
 
         """
@@ -338,9 +334,9 @@ class DynamicTFPublisher(Node):
         self.odom_pub.publish(self.odom) 
         # self.get_logger().info(f'{BLUE}里程计时间戳: {self.transform.header.stamp}{RESET}')    
         
-        # 发布静态变换
-        # self.static_broadcaster.sendTransform(self.static_transform_stamped)
-        # self.get_logger().info(f'{RED}静态TF时间戳: {self.transform.header.stamp}{RESET}')                       
+        # 发布静态变换 (持续发布确保 mid360_link 始终可用)
+        self.static_broadcaster.sendTransform(self.static_transform_stamped)
+        # self.get_logger().info(f'{RED}静态TF时间戳: {self.transform.header.stamp}{RESET}')
 
 
         # 广播坐标变换信息
