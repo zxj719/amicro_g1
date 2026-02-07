@@ -74,6 +74,7 @@ class DynamicTFPublisher(Node):
         # 创建静态变换广播器
         self.static_broadcaster = StaticTransformBroadcaster(self)
         self.static_transform_stamped = TransformStamped()
+        self._static_tf_published = False
 
 
         # 创建动态 TF 缓存和广播器
@@ -231,6 +232,12 @@ class DynamicTFPublisher(Node):
         self.static_transform_stamped.transform.rotation.y = q[2]
         self.static_transform_stamped.transform.rotation.z = q[3]
         self.static_transform_stamped.transform.rotation.w = q[0]
+
+        # Ensure sensor frame exists in TF for slam_toolbox / nav2 costmaps.
+        # Publish once on /tf_static (latched).
+        if not self._static_tf_published:
+            self.static_broadcaster.sendTransform(self.static_transform_stamped)
+            self._static_tf_published = True
 
 
         """

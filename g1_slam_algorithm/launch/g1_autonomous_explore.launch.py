@@ -176,6 +176,7 @@ def generate_launch_description():
         package='g1_slam_algorithm',
         executable='motion_to_tf',
         name='motion_to_tf',
+        parameters=[{'use_sim_time': use_sim_time}],
         output='screen',
     )
 

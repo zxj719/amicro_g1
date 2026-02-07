@@ -2,6 +2,18 @@
 
 All notable changes to this repository are documented in this file.
 
+## [2026-02-07]
+
+### Fixed
+
+- Fixed missing static TF for `mid360_link`:
+  - `g1_slam_algorithm/g1_slam_algorithm/motion_to_tf.py` now publishes `base -> mid360_link` once via `/tf_static`
+  - Prevents `Message Filter dropping message ... reason 'Unknown'` for frame `mid360_link` in slam_toolbox / Nav2 costmaps
+
+### Changed
+
+- `g1_slam_algorithm/launch/g1_autonomous_explore.launch.py` now passes `use_sim_time` to `motion_to_tf`
+
 ## [2026-02-06]
 
 ### Added
