@@ -98,6 +98,7 @@ class ScoreVectorNode(Node):
         self.last_seen_sec: Optional[float] = None
         self.written = False
 
+        self.latest_map: Optional[OccupancyGrid] = None  # 缓存最新地图用于退出时保存
         self.map_samples: List[Tuple[float, float, float]] = []
         self.map_change_times: List[float] = []
         self.frontier_detect_count = 0
@@ -144,6 +145,7 @@ class ScoreVectorNode(Node):
             self.last_seen_sec = sec
 
     def on_map(self, msg: OccupancyGrid) -> None:
+        self.latest_map = msg  # 缓存最新地图
         stamp_sec = _stamp_to_sec(msg.header.stamp)
         self._touch(stamp_sec)
 
@@ -443,6 +445,55 @@ class ScoreVectorNode(Node):
 
         self.get_logger().info(f"score vectors written: {json_path}")
         self.get_logger().info(f"score report written: {md_path}")
+
+        self._save_map()
+
+
+    def _save_map(self) -> None:
+        """将缓存的最新地图保存为 PGM + YAML 文件（与 map_saver_cli 格式兼容）"""
+        if self.latest_map is None:
+            self.get_logger().warn("No map received, skipping map save")
+            return
+
+        msg = self.latest_map
+        width = int(msg.info.width)
+        height = int(msg.info.height)
+        resolution = float(msg.info.resolution)
+        origin_x = float(msg.info.origin.position.x)
+        origin_y = float(msg.info.origin.position.y)
+        origin_z = float(msg.info.origin.position.z)
+
+        map_name = f"map_run_{self.run_id}"
+        pgm_path = os.path.join(self.output_dir, f"{map_name}.pgm")
+        yaml_path = os.path.join(self.output_dir, f"{map_name}.yaml")
+
+        # OccupancyGrid data -> PGM 灰度图
+        # ROS 惯例: -1(unknown)=205, 0(free)=254, 100(occupied)=0
+        pixels = bytearray(width * height)
+        for i, val in enumerate(msg.data):
+            v = int(val)
+            if v < 0:
+                pixels[i] = 205  # unknown
+            else:
+                pixels[i] = max(0, 254 - int(v * 254 / 100))
+
+        # PGM 文件按行从上到下存储，ROS 地图原点在左下角，需要翻转行序
+        with open(pgm_path, "wb") as f:
+            f.write(f"P5\n{width} {height}\n255\n".encode())
+            for row in range(height - 1, -1, -1):
+                f.write(bytes(pixels[row * width:(row + 1) * width]))
+
+        # YAML 元数据（nav2 map_server 兼容格式）
+        with open(yaml_path, "w", encoding="utf-8") as f:
+            f.write(f"image: {map_name}.pgm\n")
+            f.write(f"mode: trinary\n")
+            f.write(f"resolution: {resolution}\n")
+            f.write(f"origin: [{origin_x}, {origin_y}, {origin_z}]\n")
+            f.write(f"negate: 0\n")
+            f.write(f"occupied_thresh: 0.65\n")
+            f.write(f"free_thresh: 0.25\n")
+
+        self.get_logger().info(f"map saved: {pgm_path}")
 
 
 def main(args=None) -> None:
