@@ -4,6 +4,10 @@ All notable changes to this repository are documented in this file.
 
 ## [2026-02-10]
 
+### Fixed
+
+- Explore Lite now compiles against older `nav2_msgs` variants where `ComputePathToPose::Goal` uses `pose` (and may not provide `use_start`).
+
 ### Changed
 
 - Nav2 global planning safety tuning (hard-block narrow passages + stronger centerline preference):

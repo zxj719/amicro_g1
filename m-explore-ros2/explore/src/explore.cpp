@@ -41,6 +41,7 @@
 
 #include <algorithm>
 #include <thread>
+#include <type_traits>
 
 #include "nav2_costmap_2d/cost_values.hpp"
 
@@ -52,6 +53,65 @@ inline static bool same_point(const geometry_msgs::msg::Point& one,
   double dist = sqrt(dx * dx + dy * dy);
   return dist < 0.01;
 }
+
+namespace
+{
+template <typename T>
+struct dependent_false : std::false_type
+{
+};
+
+// Support multiple nav2_msgs versions of ComputePathToPose goal message.
+template <typename GoalT>
+auto set_compute_path_goal_pose_impl(GoalT& goal_msg,
+                                     const geometry_msgs::msg::PoseStamped& pose,
+                                     int) -> decltype((goal_msg.goal = pose), void())
+{
+  goal_msg.goal = pose;
+}
+
+template <typename GoalT>
+auto set_compute_path_goal_pose_impl(GoalT& goal_msg,
+                                     const geometry_msgs::msg::PoseStamped& pose,
+                                     long) -> decltype((goal_msg.pose = pose), void())
+{
+  goal_msg.pose = pose;
+}
+
+template <typename GoalT>
+auto set_compute_path_goal_pose_impl(GoalT&,
+                                     const geometry_msgs::msg::PoseStamped&,
+                                     ...) -> void
+{
+  static_assert(dependent_false<GoalT>::value,
+                "Unsupported ComputePathToPose goal pose field (expected .goal or .pose)");
+}
+
+template <typename GoalT>
+void set_compute_path_goal_pose(GoalT& goal_msg,
+                                const geometry_msgs::msg::PoseStamped& pose)
+{
+  set_compute_path_goal_pose_impl(goal_msg, pose, 0);
+}
+
+template <typename GoalT>
+auto set_compute_path_use_start_impl(GoalT& goal_msg, bool use_start, int)
+    -> decltype((goal_msg.use_start = use_start), void())
+{
+  goal_msg.use_start = use_start;
+}
+
+template <typename GoalT>
+void set_compute_path_use_start_impl(GoalT&, bool, ...)
+{
+}
+
+template <typename GoalT>
+void set_compute_path_use_start(GoalT& goal_msg, bool use_start)
+{
+  set_compute_path_use_start_impl(goal_msg, use_start, 0);
+}
+}  // namespace
 
 namespace explore
 {
@@ -609,11 +669,14 @@ void Explore::requestComputePathForCurrentCandidate()
   const auto candidate_goal = safety_candidate_goals_[safety_candidate_index_];
 
   auto goal_msg = nav2_msgs::action::ComputePathToPose::Goal();
-  goal_msg.goal.header.frame_id = costmap_client_.getGlobalFrameID();
-  goal_msg.goal.header.stamp = this->now();
-  goal_msg.goal.pose.position = candidate_goal;
-  goal_msg.goal.pose.orientation.w = 1.;
-  goal_msg.use_start = false;
+  geometry_msgs::msg::PoseStamped goal_pose;
+  goal_pose.header.frame_id = costmap_client_.getGlobalFrameID();
+  goal_pose.header.stamp = this->now();
+  goal_pose.pose.position = candidate_goal;
+  goal_pose.pose.orientation.w = 1.;
+
+  set_compute_path_goal_pose(goal_msg, goal_pose);
+  set_compute_path_use_start(goal_msg, false);
 
   auto options =
       rclcpp_action::Client<nav2_msgs::action::ComputePathToPose>::SendGoalOptions();
