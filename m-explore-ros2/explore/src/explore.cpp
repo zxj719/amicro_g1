@@ -37,8 +37,12 @@
  *********************************************************************/
 
 #include <explore/explore.h>
+#include <explore/costmap_tools.h>
 
+#include <algorithm>
 #include <thread>
+
+#include "nav2_costmap_2d/cost_values.hpp"
 
 inline static bool same_point(const geometry_msgs::msg::Point& one,
                               const geometry_msgs::msg::Point& two)
@@ -71,6 +75,18 @@ Explore::Explore()
   this->declare_parameter<float>("min_frontier_size", 0.5);
   this->declare_parameter<bool>("return_to_init", false);
 
+  // Optional goal safety filter: pre-check / snap unreachable goals before
+  // sending NavigateToPose (useful to avoid narrow traps in exploration).
+  this->declare_parameter<bool>("safety_enable", false);
+  this->declare_parameter<std::string>("safety_planner_action",
+                                       std::string("compute_path_to_pose"));
+  this->declare_parameter<std::string>("safety_planner_action_fallback",
+                                       std::string("ComputePathToPose"));
+  this->declare_parameter<bool>("safety_snap_enable", true);
+  this->declare_parameter<double>("safety_snap_step_m", 0.2);
+  this->declare_parameter<double>("safety_snap_max_range_m", 3.0);
+  this->declare_parameter<bool>("safety_blacklist_on_no_path", true);
+
   this->get_parameter("planner_frequency", planner_frequency_);
   this->get_parameter("progress_timeout", timeout);
   this->get_parameter("visualize", visualize_);
@@ -81,10 +97,25 @@ Explore::Explore()
   this->get_parameter("return_to_init", return_to_init_);
   this->get_parameter("robot_base_frame", robot_base_frame_);
 
+  this->get_parameter("safety_enable", safety_enable_);
+  this->get_parameter("safety_planner_action", safety_planner_action_name_);
+  this->get_parameter("safety_planner_action_fallback",
+                      safety_planner_action_name_fallback_);
+  this->get_parameter("safety_snap_enable", safety_snap_enable_);
+  this->get_parameter("safety_snap_step_m", safety_snap_step_m_);
+  this->get_parameter("safety_snap_max_range_m", safety_snap_max_range_m_);
+  this->get_parameter("safety_blacklist_on_no_path",
+                      safety_blacklist_on_no_path_);
+
   progress_timeout_ = timeout;
   move_base_client_ =
       rclcpp_action::create_client<nav2_msgs::action::NavigateToPose>(
           this, ACTION_NAME);
+  if (safety_enable_) {
+    planner_client_ =
+        rclcpp_action::create_client<nav2_msgs::action::ComputePathToPose>(
+            this, safety_planner_action_name_);
+  }
 
   search_ = frontier_exploration::FrontierSearch(costmap_client_.getCostmap(),
                                                  potential_scale_, gain_scale_,
@@ -239,6 +270,10 @@ void Explore::visualizeFrontiers(
 
 void Explore::makePlan()
 {
+  if (stopped_ || safety_request_in_flight_) {
+    return;
+  }
+
   // find frontiers
   auto pose = costmap_client_.getRobotPose();
   // get frontiers sorted according to cost
@@ -300,27 +335,12 @@ void Explore::makePlan()
     return;
   }
 
-  RCLCPP_DEBUG(logger_, "Sending goal to move base nav2");
+  if (safety_enable_) {
+    startSafetyPipeline(target_position);
+    return;
+  }
 
-  // send goal to move_base if we have something new to pursue
-  auto goal = nav2_msgs::action::NavigateToPose::Goal();
-  goal.pose.pose.position = target_position;
-  goal.pose.pose.orientation.w = 1.;
-  goal.pose.header.frame_id = costmap_client_.getGlobalFrameID();
-  goal.pose.header.stamp = this->now();
-
-  auto send_goal_options =
-      rclcpp_action::Client<nav2_msgs::action::NavigateToPose>::SendGoalOptions();
-  // send_goal_options.goal_response_callback =
-  // std::bind(&Explore::goal_response_callback, this, _1);
-  // send_goal_options.feedback_callback =
-  //   std::bind(&Explore::feedback_callback, this, _1, _2);
-  send_goal_options.result_callback =
-      [this,
-       target_position](const NavigationGoalHandle::WrappedResult& result) {
-        reachedGoal(result, target_position);
-      };
-  move_base_client_->async_send_goal(goal, send_goal_options);
+  sendNavigationGoal(target_position, target_position);
 }
 
 void Explore::returnToInitialPose()
@@ -357,6 +377,10 @@ bool Explore::goalOnBlacklist(const geometry_msgs::msg::Point& goal)
 void Explore::reachedGoal(const NavigationGoalHandle::WrappedResult& result,
                           const geometry_msgs::msg::Point& frontier_goal)
 {
+  if (stopped_) {
+    return;
+  }
+
   switch (result.code) {
     case rclcpp_action::ResultCode::SUCCEEDED:
       RCLCPP_DEBUG(logger_, "Goal was successful");
@@ -365,17 +389,28 @@ void Explore::reachedGoal(const NavigationGoalHandle::WrappedResult& result,
       RCLCPP_DEBUG(logger_, "Goal was aborted");
       frontier_blacklist_.push_back(frontier_goal);
       RCLCPP_DEBUG(logger_, "Adding current goal to black list");
-      // If it was aborted probably because we've found another frontier goal,
-      // so just return and don't make plan again
+      blacklist_frontier_on_success_pending_ = false;
+      // Replan immediately: avoids waiting for the timer when Nav2 refuses a
+      // goal (no path, stuck, etc).
+      makePlan();
       return;
     case rclcpp_action::ResultCode::CANCELED:
       RCLCPP_DEBUG(logger_, "Goal was canceled");
+      blacklist_frontier_on_success_pending_ = false;
       // If goal canceled might be because exploration stopped from topic. Don't make new plan.
       return;
     default:
       RCLCPP_WARN(logger_, "Unknown result code from move base nav2");
       break;
   }
+
+  if (blacklist_frontier_on_success_pending_ &&
+      same_point(frontier_goal, pending_blacklist_goal_)) {
+    frontier_blacklist_.push_back(frontier_goal);
+    RCLCPP_INFO(logger_, "Safety: blacklisting snapped frontier goal");
+  }
+  blacklist_frontier_on_success_pending_ = false;
+
   // find new goal immediately regardless of planning frequency.
   // execute via timer to prevent dead lock in move_base_client (this is
   // callback for sendGoal, which is called in makePlan). the timer must live
@@ -397,6 +432,10 @@ void Explore::start()
 void Explore::stop(bool finished_exploring)
 {
   RCLCPP_INFO(logger_, "Exploration stopped.");
+  stopped_ = true;
+  safety_request_in_flight_ = false;
+  safety_candidate_goals_.clear();
+  blacklist_frontier_on_success_pending_ = false;
   move_base_client_->async_cancel_all_goals();
   exploring_timer_->cancel();
 
@@ -408,10 +447,221 @@ void Explore::stop(bool finished_exploring)
 void Explore::resume()
 {
   resuming_ = true;
+  stopped_ = false;
   RCLCPP_INFO(logger_, "Exploration resuming.");
   // Reactivate the timer
   exploring_timer_->reset();
   // Resume immediately
+  makePlan();
+}
+
+void Explore::sendNavigationGoal(const geometry_msgs::msg::Point& nav_goal,
+                                 const geometry_msgs::msg::Point& frontier_goal)
+{
+  if (stopped_) {
+    return;
+  }
+
+  RCLCPP_DEBUG(logger_, "Sending goal to move base nav2");
+
+  auto goal = nav2_msgs::action::NavigateToPose::Goal();
+  goal.pose.pose.position = nav_goal;
+  goal.pose.pose.orientation.w = 1.;
+  goal.pose.header.frame_id = costmap_client_.getGlobalFrameID();
+  goal.pose.header.stamp = this->now();
+
+  auto send_goal_options =
+      rclcpp_action::Client<nav2_msgs::action::NavigateToPose>::SendGoalOptions();
+  send_goal_options.result_callback =
+      [this, frontier_goal](const NavigationGoalHandle::WrappedResult& result) {
+        reachedGoal(result, frontier_goal);
+      };
+  move_base_client_->async_send_goal(goal, send_goal_options);
+}
+
+void Explore::startSafetyPipeline(const geometry_msgs::msg::Point& frontier_goal)
+{
+  if (!planner_client_) {
+    // Safety enabled but planner client not constructed (should be rare).
+    sendNavigationGoal(frontier_goal, frontier_goal);
+    return;
+  }
+
+  // Try alternate action name for compatibility with different Nav2 versions.
+  if (!planner_client_->wait_for_action_server(std::chrono::milliseconds(0)) &&
+      !safety_planner_action_name_fallback_.empty() &&
+      safety_planner_action_name_fallback_ != safety_planner_action_name_) {
+    auto fallback =
+        rclcpp_action::create_client<nav2_msgs::action::ComputePathToPose>(
+            this, safety_planner_action_name_fallback_);
+    if (fallback->wait_for_action_server(std::chrono::milliseconds(0))) {
+      planner_client_ = fallback;
+      RCLCPP_WARN(logger_,
+                  "Safety: using fallback planner action name: %s",
+                  safety_planner_action_name_fallback_.c_str());
+    }
+  }
+
+  if (!planner_client_->wait_for_action_server(std::chrono::milliseconds(0))) {
+    RCLCPP_WARN_THROTTLE(logger_, *this->get_clock(), 3000,
+                         "Safety enabled but planner action server not ready, "
+                         "skipping pre-check");
+    sendNavigationGoal(frontier_goal, frontier_goal);
+    return;
+  }
+
+  safety_request_in_flight_ = true;
+  safety_frontier_goal_ = frontier_goal;
+  safety_candidate_goals_.clear();
+  safety_candidate_index_ = 0;
+  blacklist_frontier_on_success_pending_ = false;
+
+  std::vector<geometry_msgs::msg::Point> raw_candidates;
+  raw_candidates.push_back(frontier_goal);
+
+  if (safety_snap_enable_) {
+    auto robot_pose = costmap_client_.getRobotPose();
+    double dx = robot_pose.position.x - frontier_goal.x;
+    double dy = robot_pose.position.y - frontier_goal.y;
+    double norm = hypot(dx, dy);
+    if (norm < 1e-6) {
+      dx = 1.0;
+      dy = 0.0;
+      norm = 1.0;
+    }
+    dx /= norm;
+    dy /= norm;
+
+    for (double r = safety_snap_step_m_; r <= safety_snap_max_range_m_;
+         r += safety_snap_step_m_) {
+      geometry_msgs::msg::Point p;
+      p.x = frontier_goal.x + dx * r;
+      p.y = frontier_goal.y + dy * r;
+      raw_candidates.push_back(p);
+    }
+  }
+
+  nav2_costmap_2d::Costmap2D* costmap2d = costmap_client_.getCostmap();
+  const double dedup_dist =
+      std::max(costmap2d->getResolution(), 0.05);  // meters
+
+  {
+    // Lock during nearest-free projection (uses costmap raw data).
+    std::lock_guard<nav2_costmap_2d::Costmap2D::mutex_t> lock(
+        *(costmap2d->getMutex()));
+
+    for (const auto& raw : raw_candidates) {
+      unsigned int mx = 0, my = 0;
+      if (!costmap2d->worldToMap(raw.x, raw.y, mx, my)) {
+        continue;
+      }
+
+      unsigned int start = costmap2d->getIndex(mx, my);
+      unsigned int clear = 0;
+      if (!frontier_exploration::nearestCell(
+              clear, start, nav2_costmap_2d::FREE_SPACE, *costmap2d)) {
+        continue;
+      }
+
+      unsigned int cx = 0, cy = 0;
+      costmap2d->indexToCells(clear, cx, cy);
+      double wx = 0.0, wy = 0.0;
+      costmap2d->mapToWorld(cx, cy, wx, wy);
+
+      geometry_msgs::msg::Point candidate;
+      candidate.x = wx;
+      candidate.y = wy;
+
+      bool dup = false;
+      for (const auto& existing : safety_candidate_goals_) {
+        if (hypot(candidate.x - existing.x, candidate.y - existing.y) <
+            dedup_dist) {
+          dup = true;
+          break;
+        }
+      }
+      if (!dup) {
+        safety_candidate_goals_.push_back(candidate);
+      }
+    }
+  }
+
+  if (safety_candidate_goals_.empty()) {
+    safety_request_in_flight_ = false;
+    if (safety_blacklist_on_no_path_) {
+      frontier_blacklist_.push_back(frontier_goal);
+    }
+    makePlan();
+    return;
+  }
+
+  requestComputePathForCurrentCandidate();
+}
+
+void Explore::requestComputePathForCurrentCandidate()
+{
+  if (!safety_request_in_flight_ || safety_candidate_goals_.empty() ||
+      safety_candidate_index_ >= safety_candidate_goals_.size()) {
+    safety_request_in_flight_ = false;
+    return;
+  }
+
+  const auto candidate_goal = safety_candidate_goals_[safety_candidate_index_];
+
+  auto goal_msg = nav2_msgs::action::ComputePathToPose::Goal();
+  goal_msg.goal.header.frame_id = costmap_client_.getGlobalFrameID();
+  goal_msg.goal.header.stamp = this->now();
+  goal_msg.goal.pose.position = candidate_goal;
+  goal_msg.goal.pose.orientation.w = 1.;
+  goal_msg.use_start = false;
+
+  auto options =
+      rclcpp_action::Client<nav2_msgs::action::ComputePathToPose>::SendGoalOptions();
+  options.result_callback =
+      [this,
+       candidate_goal](const PlannerGoalHandle::WrappedResult& result) {
+        onComputePathResult(result, candidate_goal);
+      };
+  planner_client_->async_send_goal(goal_msg, options);
+}
+
+void Explore::onComputePathResult(const PlannerGoalHandle::WrappedResult& result,
+                                 const geometry_msgs::msg::Point& candidate_goal)
+{
+  if (stopped_) {
+    safety_request_in_flight_ = false;
+    return;
+  }
+
+  const bool ok = (result.code == rclcpp_action::ResultCode::SUCCEEDED) &&
+                  result.result && !result.result->path.poses.empty();
+
+  if (ok) {
+    const bool used_fallback = safety_candidate_index_ > 0;
+    if (used_fallback) {
+      blacklist_frontier_on_success_pending_ = true;
+      pending_blacklist_goal_ = safety_frontier_goal_;
+      RCLCPP_INFO(logger_,
+                  "Safety: snapped goal (no-path for original). "
+                  "Will blacklist original frontier on success.");
+    }
+
+    safety_request_in_flight_ = false;
+    sendNavigationGoal(candidate_goal, safety_frontier_goal_);
+    return;
+  }
+
+  ++safety_candidate_index_;
+  if (safety_candidate_index_ < safety_candidate_goals_.size()) {
+    requestComputePathForCurrentCandidate();
+    return;
+  }
+
+  safety_request_in_flight_ = false;
+  if (safety_blacklist_on_no_path_) {
+    frontier_blacklist_.push_back(safety_frontier_goal_);
+    RCLCPP_INFO(logger_, "Safety: blacklisting unreachable frontier goal");
+  }
   makePlan();
 }
 

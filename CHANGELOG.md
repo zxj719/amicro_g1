@@ -2,6 +2,29 @@
 
 All notable changes to this repository are documented in this file.
 
+## [2026-02-10]
+
+### Changed
+
+- Nav2 global planning safety tuning (hard-block narrow passages + stronger centerline preference):
+  - `g1_nav/config/nav2_params_2d.yaml`
+    - `global_costmap.global_costmap.footprint_padding`: `0.04` -> `0.40`
+    - `global_costmap.global_costmap.inflation_layer.inflation_radius`: `0.30` -> `0.60`
+    - `global_costmap.global_costmap.inflation_layer.cost_scaling_factor`: `3.0` -> `1.5`
+
+- Explore Lite goal safety filter:
+  - `m-explore-ros2/explore/src/explore.cpp`
+  - Adds optional pre-check via `compute_path_to_pose`, goal snapping for unreachable goals, and bans the original frontier goal after a snapped-goal success.
+  - Replans immediately on `ABORTED` to avoid waiting for the low `planner_frequency` timer.
+
+- Explore parameters updated:
+  - `g1_slam_algorithm/config/explore_lite_params.yaml`
+
+### Added
+
+- Engineering doc for the above changes:
+  - `g1_slam_algorithm/docs/explore_safety_corridor_blocking.md`
+
 ## [2026-02-09]
 
 ### Changed

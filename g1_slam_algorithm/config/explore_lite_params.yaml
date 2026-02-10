@@ -12,3 +12,13 @@
     gain_scale: 1.0
     transform_tolerance: 0.3
     min_frontier_size: 0.75
+
+    # Safety: pre-check goals via planner_server and snap unreachable goals
+    # backwards (towards the robot) to avoid entering narrow concave traps.
+    safety_enable: true
+    safety_planner_action: compute_path_to_pose
+    safety_planner_action_fallback: ComputePathToPose
+    safety_snap_enable: true
+    safety_snap_step_m: 0.2
+    safety_snap_max_range_m: 3.0
+    safety_blacklist_on_no_path: true

@@ -55,6 +55,7 @@
 #include <vector>
 #include <visualization_msgs/msg/marker_array.hpp>
 
+#include "nav2_msgs/action/compute_path_to_pose.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 
@@ -85,6 +86,8 @@ public:
 
   using NavigationGoalHandle =
       rclcpp_action::ClientGoalHandle<nav2_msgs::action::NavigateToPose>;
+  using PlannerGoalHandle =
+      rclcpp_action::ClientGoalHandle<nav2_msgs::action::ComputePathToPose>;
 
 private:
   /**
@@ -107,6 +110,14 @@ private:
   void reachedGoal(const NavigationGoalHandle::WrappedResult& result,
                    const geometry_msgs::msg::Point& frontier_goal);
 
+  void sendNavigationGoal(const geometry_msgs::msg::Point& nav_goal,
+                          const geometry_msgs::msg::Point& frontier_goal);
+
+  void startSafetyPipeline(const geometry_msgs::msg::Point& frontier_goal);
+  void requestComputePathForCurrentCandidate();
+  void onComputePathResult(const PlannerGoalHandle::WrappedResult& result,
+                           const geometry_msgs::msg::Point& candidate_goal);
+
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       marker_array_publisher_;
   rclcpp::Logger logger_;
@@ -116,6 +127,8 @@ private:
   Costmap2DClient costmap_client_;
   rclcpp_action::Client<nav2_msgs::action::NavigateToPose>::SharedPtr
       move_base_client_;
+  rclcpp_action::Client<nav2_msgs::action::ComputePathToPose>::SharedPtr
+      planner_client_;
   frontier_exploration::FrontierSearch search_;
   rclcpp::TimerBase::SharedPtr exploring_timer_;
   // rclcpp::TimerBase::SharedPtr oneshot_;
@@ -140,6 +153,24 @@ private:
   bool return_to_init_;
   std::string robot_base_frame_;
   bool resuming_ = false;
+  bool stopped_ = false;
+
+  // Goal safety filter (optional).
+  bool safety_enable_ = false;
+  bool safety_snap_enable_ = true;
+  bool safety_blacklist_on_no_path_ = true;
+  double safety_snap_step_m_ = 0.2;
+  double safety_snap_max_range_m_ = 3.0;
+  std::string safety_planner_action_name_;
+  std::string safety_planner_action_name_fallback_;
+
+  bool safety_request_in_flight_ = false;
+  geometry_msgs::msg::Point safety_frontier_goal_;
+  std::vector<geometry_msgs::msg::Point> safety_candidate_goals_;
+  size_t safety_candidate_index_ = 0;
+
+  bool blacklist_frontier_on_success_pending_ = false;
+  geometry_msgs::msg::Point pending_blacklist_goal_;
 };
 }  // namespace explore
 
