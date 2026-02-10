@@ -2,6 +2,29 @@
 
 All notable changes to this repository are documented in this file.
 
+## [2026-02-09]
+
+### Changed
+
+- Split runtime and evaluation pipelines:
+  - `g1_slam_algorithm/launch/g1_autonomous_explore.launch.py` now starts runtime-only nodes (SLAM + Nav2 + Explore + motion control).
+  - Removed rosbag/scoring/system-metrics startup from runtime launch.
+
+- Added dedicated evaluation launch files:
+  - `g1_slam_algorithm/launch/g1_score_record.launch.py` for delayed recording of score-critical topics.
+  - `g1_slam_algorithm/launch/g1_score_from_bag.launch.py` for offline scoring via bag replay.
+
+- Updated startup staging in runtime launch for stability:
+  - SLAM delayed to 5s
+  - Nav2 delayed to 12s
+  - g1_move delayed to 16s
+  - Explore delayed to 22s
+
+### Added
+
+- Parameter A/B engineering workflow doc:
+  - `g1_slam_algorithm/docs/parameter_ab_test_workflow.md`
+
 ## [2026-02-07]
 
 ### Fixed

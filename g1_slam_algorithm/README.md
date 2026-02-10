@@ -53,6 +53,30 @@ ros2 launch g1_slam_algorithm g1_slam_toolbox.launch.py \
 
 The launch file declares a `use_sim_time` argument but then overwrites it with `False`. If you want to run in simulation time, edit `launch/g1_slam_toolbox.launch.py` and replace the hard-coded `use_sim_time = False` with the `LaunchConfiguration('use_sim_time')` value.
 
+## Runtime and Evaluation Split
+
+For autonomous exploration with stable startup:
+
+```bash
+ros2 launch g1_slam_algorithm g1_autonomous_explore.launch.py
+```
+
+Record score-critical topics in a separate launch (delayed start):
+
+```bash
+ros2 launch g1_slam_algorithm g1_score_record.launch.py start_after_sec:=20.0
+```
+
+Run offline score generation from bag replay:
+
+```bash
+ros2 launch g1_slam_algorithm g1_score_from_bag.launch.py bag_path:=/absolute/path/to/bag_dir
+```
+
+Parameter A/B workflow doc:
+
+- `docs/parameter_ab_test_workflow.md`
+
 ## Key Topics and Frames
 
 Inputs:
