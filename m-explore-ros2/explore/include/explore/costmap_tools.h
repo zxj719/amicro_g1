@@ -5,6 +5,9 @@
 #include <geometry_msgs/msg/polygon_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
 
+#include <queue>
+#include <vector>
+
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 
 namespace frontier_exploration
@@ -16,8 +19,8 @@ namespace frontier_exploration
  * @param costmap Reference to map data
  * @return neighbour cell indexes
  */
-std::vector<unsigned int> nhood4(unsigned int idx,
-                                 const nav2_costmap_2d::Costmap2D& costmap)
+inline std::vector<unsigned int> nhood4(
+    unsigned int idx, const nav2_costmap_2d::Costmap2D& costmap)
 {
   // get 4-connected neighbourhood indexes, check for edge of map
   std::vector<unsigned int> out;
@@ -53,8 +56,8 @@ std::vector<unsigned int> nhood4(unsigned int idx,
  * @param costmap Reference to map data
  * @return neighbour cell indexes
  */
-std::vector<unsigned int> nhood8(unsigned int idx,
-                                 const nav2_costmap_2d::Costmap2D& costmap)
+inline std::vector<unsigned int> nhood8(
+    unsigned int idx, const nav2_costmap_2d::Costmap2D& costmap)
 {
   // get 8-connected neighbourhood indexes, check for edge of map
   std::vector<unsigned int> out = nhood4(idx, costmap);
@@ -90,8 +93,9 @@ std::vector<unsigned int> nhood8(unsigned int idx,
  * @param costmap Reference to map data
  * @return True if a cell with the requested value was found
  */
-bool nearestCell(unsigned int& result, unsigned int start, unsigned char val,
-                 const nav2_costmap_2d::Costmap2D& costmap)
+inline bool nearestCell(unsigned int& result, unsigned int start,
+                        unsigned char val,
+                        const nav2_costmap_2d::Costmap2D& costmap)
 {
   const unsigned char* map = costmap.getCharMap();
   const unsigned int size_x = costmap.getSizeInCellsX(),

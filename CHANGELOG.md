@@ -7,6 +7,7 @@ All notable changes to this repository are documented in this file.
 ### Fixed
 
 - Explore Lite now compiles against older `nav2_msgs` variants where `ComputePathToPose::Goal` uses `pose` (and may not provide `use_start`).
+- Fix `explore_lite` link error (multiple definition) by making `costmap_tools.h` functions `inline`.
 
 ### Changed
 
